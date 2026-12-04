@@ -4,7 +4,7 @@ const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d'),grid=d
 const S=108.8,edge=48, pi=Math.PI, ends=[[0,-.5],[.5,0],[0,.5],[-.5,0]];
 let stage=0,board,mode='ready',moves=0,accumulated=0,start=0,focus=0,records=[];
 try{const r=JSON.parse(localStorage.getItem('hasuda-record-v1')||'[]');if(Array.isArray(r))records=r.filter(k=>Number.isFinite(k.moves)&&Number.isFinite(k.seconds)).slice(0,5)}catch{}
-function time(){return accumulated+(mode==='play'?(performance.now()-start)/1000:0)}
+function time(){return accumulated+(['play','gate'].includes(mode)?(performance.now()-start)/1000:0)}
 function petal(x,y,r,bloom){
   ctx.save();ctx.translate(x,y);
   ctx.fillStyle=bloom?'#faf4e1':'#e4b49b';ctx.strokeStyle=bloom?'#497b69':'#704c3f';ctx.lineWidth=1.5;
@@ -53,29 +53,76 @@ function refresh(){
 }
 function ready(){
  stage=0;moves=0;accumulated=0;mode='ready';board=WaterGarden.make(stage);focus=board.start;
+ el('lastDrop').classList.add('hidden');
  el('go').textContent='Open the sluice';el('go').classList.remove('hidden');el('retry').classList.add('hidden');
  el('msg').textContent='Water enters at the arrow on the left. Wet canals turn blue-green and lotus buds open.';el('msg').classList.remove('result');refresh();showRecords();
 }
 function startStage(){
  if(mode==='finished'){ready();return}
+ if(mode==='dry'){openLastGate();return}
  if(mode==='between'){stage++;board=WaterGarden.make(stage)}
  mode='play';start=performance.now();focus=board.start;
  el('go').classList.add('hidden');el('retry').classList.remove('hidden');el('msg').classList.remove('result');
- el('msg').textContent='Link the inlet, all three buds and the outlet with one unbroken canal.';refresh();buttons[focus].focus();
+ el('msg').textContent=stage===2?'It is nearly dusk. Connect the three buds to reach the gate that feeds the lower bank.':'Link the inlet, all three buds and the outlet with one unbroken canal.';refresh();buttons[focus].focus();
+}
+function openLastGate(){
+ mode='gate';start=performance.now();
+ el('lastDrop').classList.remove('hidden');
+ el('gateControls').classList.remove('hidden');
+ el('go').classList.add('hidden');
+ el('retry').classList.add('hidden');
+ el('gateTitle').textContent='The last drop';
+ el('gateStory').textContent='The upper and middle farms have taken one drop each. The last drop rests at the fork. The lower bank is still dry.';
+ el('fields').classList.remove('harvested');
+ Array.from(el('fields').children).forEach((field,i)=>field.classList.toggle('watered',i<2));
+ el('dropRoute').classList.remove('go-up','go-down');
+ el('msg').classList.remove('result');
+ el('msg').textContent='The canal is connected. Choose where to send the last drop.';
+ refresh();el('keepDrop').focus();
+}
+function releaseLastDrop(downstream){
+ if(mode!=='gate')return;
+ accumulated=time();
+ mode='release';
+ el('gateControls').classList.add('hidden');
+ el('dropRoute').classList.add(downstream?'go-down':'go-up');
+ el('msg').textContent=downstream?'The last drop is travelling to the lower bank.':'The upper sluice is taking the last drop.';
+ const delay=window.matchMedia('(prefers-reduced-motion: reduce)').matches?0:(downstream?850:600);
+ window.setTimeout(()=>{
+   el('go').classList.remove('hidden');el('msg').classList.add('result');
+   if(downstream){
+     mode='finished';
+     el('fields').lastElementChild.classList.add('watered');
+     el('fields').classList.add('harvested');
+     el('gateTitle').textContent='Harvest on all three banks';
+     el('gateStory').textContent='The last drop reaches the lower field. Only now do all three families lift their lotus roots from the mud.';
+     el('msg').textContent='Everyone can harvest. '+moves+' turns in '+accumulated.toFixed(1)+' seconds.';
+     records.push({moves,seconds:accumulated});records.sort((a,b)=>a.moves-b.moves||a.seconds-b.seconds);records=records.slice(0,5);
+     try{localStorage.setItem('hasuda-record-v1',JSON.stringify(records))}catch{}
+     el('go').textContent='Start a new run';showRecords();
+   }else{
+     mode='dry';
+     el('gateTitle').textContent='An empty basket downstream';
+     el('gateStory').textContent='The upper banks kept all the water. The lower farm has nothing to gather, and the shared harvest cannot begin.';
+     el('msg').textContent='Harvest failed. Try the last gate again.';
+     el('go').textContent='Try the last gate again';
+   }
+   refresh();el('go').focus();
+ },delay);
 }
 function turn(i){
  if(mode!=='play')return;
  board.masks[i]=WaterGarden.rotate(board.masks[i]);moves++;
  const f=refresh();
  if(!f.won){el('msg').textContent=f.outlet?'Water reached the outlet. Can you route it through all three buds?':f.flowers+' of 3 buds in bloom. Follow the water to the first dry tile.';return}
- accumulated=time();mode=stage===2?'finished':'between';el('go').classList.remove('hidden');el('msg').classList.add('result');
- if(mode==='finished'){
-  records.push({moves,seconds:accumulated});records.sort((a,b)=>a.moves-b.moves||a.seconds-b.seconds);records=records.slice(0,5);
-  try{localStorage.setItem('hasuda-record-v1',JSON.stringify(records))}catch{}
-  el('msg').textContent='All three fields are in bloom. '+moves+' turns in '+accumulated.toFixed(1)+' seconds.';el('go').textContent='Start a new run';el('retry').classList.add('hidden');showRecords();
- }else{el('msg').textContent=board.name+' is in bloom. The next field is ready.';el('go').textContent='Next field'}
+ accumulated=time();
+ if(stage===2){openLastGate();return}
+ mode='between';el('go').classList.remove('hidden');el('msg').classList.add('result');
+ el('msg').textContent=board.name+' is in bloom. The next field is ready.';el('go').textContent='Next field';
  refresh();el('go').focus();
 }
 el('go').addEventListener('click',startStage);el('retry').addEventListener('click',ready);
-setInterval(()=>{if(mode==='play')el('clock').textContent=time().toFixed(1)},100);
+el('keepDrop').addEventListener('click',()=>releaseLastDrop(false));
+el('shareDrop').addEventListener('click',()=>releaseLastDrop(true));
+setInterval(()=>{if(mode==='play'||mode==='gate')el('clock').textContent=time().toFixed(1)},100);
 ready();
