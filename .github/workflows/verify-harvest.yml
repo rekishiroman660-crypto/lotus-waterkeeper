@@ -1,0 +1,14 @@
+name: Verify the shared harvest
+on:
+  push:
+    branches: [harvest-verification]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m venv /tmp/harvest-check && /tmp/harvest-check/bin/pip install playwright==1.55.0
+      - run: /tmp/harvest-check/bin/python verify-harvest.py
